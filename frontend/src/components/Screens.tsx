@@ -13,6 +13,10 @@ const ERRORS: Record<string, { title: string; body: string }> = {
     title: "You're hosting this watch party on another device",
     body: 'A host can control playback from one device at a time. Close the party there first, then reload this page.',
   },
+  UNKNOWN_DEVICE: {
+    title: 'This device is not registered',
+    body: 'Log out and log in again on this device, then reopen the link.',
+  },
   NETWORK: { title: "Can't reach the server", body: 'Check that the backend is running (see README).' },
 };
 

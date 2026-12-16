@@ -186,10 +186,11 @@ public class PartyStateService {
     /**
      * Called a few seconds after the host's socket closed (debounced, so a page refresh is not
      * "host away"), and by the scheduler for sessions of crashed pods. {@code sessionId} may be null
-     * (an in-progress party that has no host session at all).
+     * (an in-progress party that has no host session at all). {@code lastAliveAt} is when the host was last
+     * known to be connected (socket close time, or the presence row's last refresh); null if unknown.
      */
     @Transactional
-    public void hostSessionGone(UUID partyId, String sessionId) {
+    public void hostSessionGone(UUID partyId, String sessionId, Instant lastAliveAt) {
         WatchParty party = parties.findByIdForUpdate(partyId).orElse(null);
         if (party == null || !Objects.equals(sessionId, party.getActiveHostSessionId()) || presence.isAlive(sessionId)) {
             return; // host already reconnected with a newer session, or the session is still alive
@@ -199,7 +200,10 @@ public class PartyStateService {
             return; // in the lobby (SCHEDULED) a missing host is fine
         }
         Instant now = clock.instant();
-        long pos = clamp(PlaybackMath.positionAt(party, now), video(party));
+        // Freeze the video where the host was when they dropped, not where it would be by the time we noticed
+        // (3s debounce, or up to ~35s via the scheduler). Without a known time, use the last heartbeat as is.
+        long pos = clamp(lastAliveAt == null ? party.getTimeElapsedMs()
+                : PlaybackMath.positionAt(party, lastAliveAt.isBefore(now) ? lastAliveAt : now), video(party));
         party.setStatus(PartyStatus.HOST_DISCONNECTED);
         party.setHostDisconnectedAt(now);
         party.changePlayback(PlaybackState.PAUSED, pos, now);

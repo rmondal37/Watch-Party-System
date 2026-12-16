@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Api, ApiError } from '../api/http';
+import { getAuth } from '../api/session';
 import type { PartySummary, Video } from '../api/types';
 
 const PHONE = /^\+?[\d\s\-()]{10,16}$/;
@@ -53,6 +54,13 @@ export function HomePage() {
   );
 }
 
+/** True if a typed number is the logged-in user's own (formatting and a +91 prefix are ignored). */
+function isOwnNumber(raw: string): boolean {
+  const mine = getAuth()?.user.phoneNumber;
+  const digits = raw.replace(/\D/g, '');
+  return !!mine && digits.length >= mine.length && digits.endsWith(mine);
+}
+
 function CreateParty({ videos, onCreated }: { videos: Video[]; onCreated(): void }) {
   const now = new Date();
   const [videoId, setVideoId] = useState('');
@@ -75,10 +83,18 @@ function CreateParty({ videos, onCreated }: { videos: Video[]; onCreated(): void
       setFields({ ...fields, allowList: `Invalid phone number: ${v}` });
       return;
     }
+    if (isOwnNumber(v)) {
+      setFields({ ...fields, allowList: "That's your own number: invite someone else" });
+      return;
+    }
     if (!invitees.includes(v)) setInvitees([...invitees, v]);
     setDraft('');
     setFields({ ...fields, allowList: '' });
   };
+
+  // A watch party needs at least one invitee besides the host (the server enforces this too).
+  const pending = draft.trim();
+  const canCreate = invitees.length > 0 || (PHONE.test(pending) && !isOwnNumber(pending));
 
   const submit = async () => {
     setError(null);
@@ -138,7 +154,9 @@ function CreateParty({ videos, onCreated }: { videos: Video[]; onCreated(): void
           {fields.allowList && <span className="error">{fields.allowList}</span>}
         </label>
         {error && !Object.keys(fields).length && <p className="error">{error}</p>}
-        <button className="primary" onClick={() => void submit()} data-testid="create">Create watch party</button>
+        <button className="primary" onClick={() => void submit()} data-testid="create" disabled={!canCreate}
+                title={canCreate ? undefined : 'Invite at least one person first'}>Create watch party</button>
+        {!canCreate && <p className="muted">Invite at least one person to create the watch party.</p>}
       </div>
       {created && (
         <div className="created" data-testid="created">

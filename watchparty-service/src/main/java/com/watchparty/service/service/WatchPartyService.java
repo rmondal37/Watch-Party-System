@@ -106,6 +106,7 @@ public class WatchPartyService {
             }
         }
         Set<String> allowList = normalizeAllowList(req.allowList(), errors);
+        requireAnotherInvitee(allowList, user, errors);
         if (!errors.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Please fix the highlighted fields",
                     errors);
@@ -141,6 +142,8 @@ public class WatchPartyService {
         }
         Map<String, String> errors = new LinkedHashMap<>();
         Set<String> normalized = normalizeAllowList(allowList, errors);
+        // Unlike create, an empty list is allowed here: the host may remove everyone after creating the party.
+        normalized.remove(user.phoneNumber());
         if (!errors.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Please fix the invite list", errors);
         }
@@ -191,6 +194,17 @@ public class WatchPartyService {
     private WatchParty find(UUID partyId) {
         return parties.findById(partyId)
                 .orElseThrow(() -> ApiException.notFound("PARTY_NOT_FOUND", "Watch party not found"));
+    }
+
+    /**
+     * A new watch party needs at least one person besides the host (later edits may empty the list). The
+     * host's own number does not count (the creator is always allowed), so it is dropped rather than stored.
+     */
+    private static void requireAnotherInvitee(Set<String> allowList, AuthUser host, Map<String, String> errors) {
+        allowList.remove(host.phoneNumber());
+        if (allowList.isEmpty() && !errors.containsKey("allowList")) {
+            errors.put("allowList", "Invite at least one person other than yourself");
+        }
     }
 
     private Set<String> normalizeAllowList(List<String> raw, Map<String, String> errors) {

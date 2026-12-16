@@ -115,8 +115,16 @@ function PartyRoom({ partyId }: { partyId: string }) {
     connRef.current = conn;
     // Handy for reviewers: try `__wp.control('PAUSE')` in a viewer's console -> server rejects with NOT_HOST.
     (window as unknown as { __wp: PartyConnection }).__wp = conn;
-    conn.connect();
-    return () => conn.disconnect();
+    // The server only accepts devices registered to this user. Registering again is harmless and covers a
+    // device id that was recreated, or a shared browser that another account registered since.
+    let cancelled = false;
+    Api.registerDevice()
+      .catch(() => undefined) // if this fails, CONNECT reports the problem
+      .finally(() => { if (!cancelled) conn.connect(); });
+    return () => {
+      cancelled = true;
+      conn.disconnect();
+    };
   }, [partyId, clock]);
 
   // Missed an event (e.g. Kafka hiccup): ask for a fresh snapshot.

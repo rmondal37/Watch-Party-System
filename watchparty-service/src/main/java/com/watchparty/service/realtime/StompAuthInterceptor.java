@@ -4,6 +4,7 @@ import com.watchparty.common.AuthTokens;
 import com.watchparty.common.AuthUser;
 import com.watchparty.common.PartyStatus;
 import com.watchparty.service.domain.WatchParty;
+import com.watchparty.service.repo.DeviceRepository;
 import com.watchparty.service.repo.WatchPartyRepository;
 import com.watchparty.service.service.AccessService;
 import org.springframework.messaging.Message;
@@ -23,7 +24,8 @@ import java.util.regex.Pattern;
 /**
  * Server-side authorisation for the WebSocket:
  * <ul>
- *   <li>CONNECT needs a valid token ({@code Authorization} header) and a {@code deviceId} header;</li>
+ *   <li>CONNECT needs a valid token ({@code Authorization} header) and a {@code deviceId} header naming a
+ *   device registered to that user ({@code devices} table);</li>
  *   <li>SUBSCRIBE to a party topic needs the allowList (or being the creator) and a party that has not ended;</li>
  *   <li>only the known destinations can be subscribed to.</li>
  * </ul>
@@ -39,9 +41,11 @@ public class StompAuthInterceptor implements ChannelInterceptor {
     private final WatchPartyRepository parties;
     private final AccessService access;
     private final SessionRegistry sessions;
+    private final DeviceRepository devices;
 
     public StompAuthInterceptor(AuthTokens tokens, WatchPartyRepository parties, AccessService access,
-                                SessionRegistry sessions) {
+                                SessionRegistry sessions, DeviceRepository devices) {
+        this.devices = devices;
         this.tokens = tokens;
         this.parties = parties;
         this.access = access;
@@ -61,6 +65,12 @@ public class StompAuthInterceptor implements ChannelInterceptor {
             String deviceId = accessor.getFirstNativeHeader("deviceId");
             if (deviceId == null || !DEVICE_ID.matcher(deviceId).matches()) {
                 throw new MessagingException("INVALID_DEVICE: deviceId header is required");
+            }
+            // HLD Device entity: the device must have been registered (POST /api/devices) to this same user.
+            UUID userId = UUID.fromString(user.userId());
+            boolean registered = devices.findById(deviceId).map(d -> userId.equals(d.getUserId())).orElse(false);
+            if (!registered) {
+                throw new MessagingException("UNKNOWN_DEVICE: this device is not registered to your account");
             }
             accessor.setUser(new StompPrincipal(user, deviceId));
         } else if (command == StompCommand.SUBSCRIBE) {

@@ -57,7 +57,11 @@ export function usePlayerSync(
       let action = 'none';
 
       if (playing) {
-        if (v.paused) {
+        // A finished VOD reports paused; play() would restart it from 0:00, and the host's heartbeats would
+        // then drag the party back to the start so it never ends. Stay on the last frame: the host's next
+        // heartbeat reports the full duration and the server ends the party (VIDEO_FINISHED).
+        const finished = !live && v.ended;
+        if (v.paused && !finished) {
           v.play().then(() => setAutoplayBlocked(false)).catch(() => setAutoplayBlocked(true));
         }
         if (follow || versionChanged) {

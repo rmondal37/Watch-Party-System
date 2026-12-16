@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 /**
@@ -82,6 +83,30 @@ class MultiPodIntegrationTest {
         assertThat(res.str("code")).isEqualTo("VALIDATION_FAILED");
         assertThat(((Map<?, ?>) res.body().get("fields")).keySet().stream().map(Object::toString).toList())
                 .contains("videoId", "scheduledStartTime", "scheduledEndTime", "allowList");
+    }
+
+    @Test
+    void aNewPartyNeedsAtLeastOneInviteeBesidesTheHost() {
+        for (List<String> allowList : List.of(List.<String>of(), List.of("9000000001"), List.of("+91 90000 00001"))) {
+            Http.Response res = Http.post(portA, "/api/watchParties", alice, Map.of(
+                    "videoId", "vod-1",
+                    "scheduledStartTime", Instant.now().toString(),
+                    "scheduledEndTime", Instant.now().plus(Duration.ofHours(1)).toString(),
+                    "allowList", allowList));
+            assertThat(res.status()).as("allowList %s", allowList).isEqualTo(400);
+            assertThat(((Map<?, ?>) res.body().get("fields")).get("allowList")).asString().contains("at least one");
+        }
+
+        // The host's own number is dropped rather than stored; after creation the list may be emptied.
+        Party party = createParty("vod-1");
+        Http.Response update = Http.put(portA, "/api/watchParties/" + party.id + "/allowList", alice,
+                Map.of("allowList", List.of("9000000001", "9000000002")));
+        assertThat(update.status()).isEqualTo(200);
+        assertThat(((List<?>) update.body().get("allowList")).stream().map(Object::toString).toList()).containsExactly("9000000002");
+        Http.Response emptied = Http.put(portA, "/api/watchParties/" + party.id + "/allowList", alice,
+                Map.of("allowList", List.of()));
+        assertThat(emptied.status()).isEqualTo(200);
+        assertThat((List<?>) emptied.body().get("allowList")).isEmpty();
     }
 
     @Test
@@ -224,6 +249,18 @@ class MultiPodIntegrationTest {
     }
 
     @Test
+    void connectNeedsADeviceRegisteredToTheSameUser() throws Exception {
+        assertThatThrownBy(() -> StompTestClient.connectUnregistered(portA, bob, "never-registered-device"))
+                .isInstanceOf(Exception.class);
+        try (StompTestClient bobsDevice = StompTestClient.connect(portB, bob, "bob-shared-laptop")) {
+            assertThat(bobsDevice.isConnected()).isTrue();
+        }
+        // Carol cannot use Bob's device id without registering it to herself first.
+        assertThatThrownBy(() -> StompTestClient.connectUnregistered(portB, carol, "bob-shared-laptop"))
+                .isInstanceOf(Exception.class);
+    }
+
+    @Test
     void uninvitedUserCannotSubscribe() throws Exception {
         Party party = createParty("vod-1");
         try (StompTestClient intruder = StompTestClient.connect(portB, carol, "carol-device-1")) {
@@ -274,13 +311,19 @@ class MultiPodIntegrationTest {
             host.join(party.id);
             viewer.join(party.id);
             host.control(party.id, "START", null);
-            viewer.awaitEvent(party.id, "START");
+            long startedAt = ((Number) viewer.awaitEvent(party.id, "START").get("serverTs")).longValue();
+            Thread.sleep(1500);
 
+            long closedAt = System.currentTimeMillis();
             host.close();
             Map<String, Object> away = viewer.awaitEvent(party.id, "HOST_AWAY");
             assertThat(away.get("status")).isEqualTo("HOST_DISCONNECTED");
             assertThat(away.get("playbackState")).isEqualTo("PAUSED");
             assertThat(away.get("deadline")).isNotNull();
+            // Frozen where the host left, not where the video would be once the disconnect was handled
+            // (that happens after the debounce, which would add >= 500ms here).
+            assertThat(((Number) away.get("positionMs")).longValue())
+                    .isBetween(closedAt - startedAt - 300, closedAt - startedAt + 300);
 
             Map<String, Object> ended = viewer.await("/topic/party." + party.id,
                     m -> "ENDED".equals(m.get("type")), Duration.ofSeconds(15));
@@ -338,10 +381,15 @@ class MultiPodIntegrationTest {
             viewer.join(party.id);
             host.control(party.id, "START", null);
             viewer.awaitEvent(party.id, "START");
+            Thread.sleep(1500);
             podA.getBean(org.springframework.jdbc.core.JdbcTemplate.class).update(
                     "update watch_parties set active_host_session_id = 'ghost-session' where id = ?",
                     UUID.fromString(party.id));
-            assertThat(viewer.awaitEvent(party.id, "HOST_AWAY").get("status")).isEqualTo("HOST_DISCONNECTED");
+            Map<String, Object> away = viewer.awaitEvent(party.id, "HOST_AWAY");
+            assertThat(away.get("status")).isEqualTo("HOST_DISCONNECTED");
+            // When the session vanished is unknown, so the last reported position (no heartbeats here: 0) is
+            // kept instead of extrapolating to the moment the scheduler noticed (>= 1.5s later).
+            assertThat(((Number) away.get("positionMs")).longValue()).isLessThan(300);
         }
     }
 
