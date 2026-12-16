@@ -1,0 +1,30 @@
+server:
+  port: ${SERVER_PORT:8082}
+
+app:
+  # Must match WatchParty Service: heartbeats are only accepted from logged-in users.
+  auth-secret: ${AUTH_SECRET:local-dev-secret-change-me}
+
+spring:
+  application:
+    name: streaming-platform
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        max.block.ms: 2000
+        request.timeout.ms: 3000
+        delivery.timeout.ms: 5000
+        linger.ms: 0
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+logging:
+  level:
+    org.apache.kafka: WARN

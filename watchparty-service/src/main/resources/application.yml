@@ -1,0 +1,64 @@
+# WatchParty Service. Run several pods by overriding SERVER_PORT and POD_ID.
+server:
+  port: ${SERVER_PORT:8081}
+
+app:
+  pod-id: ${POD_ID:pod-a}
+  auth-secret: ${AUTH_SECRET:local-dev-secret-change-me}
+  token-ttl: 12h
+  frontend-base-url: ${FRONTEND_BASE_URL:http://localhost:5173}
+  streaming-platform-url: ${STREAMING_PLATFORM_URL:http://localhost:8082}
+  # How long viewers wait for a disconnected host before the party ends.
+  host-grace: ${HOST_GRACE:60s}
+  # A host socket that drops and comes back within this window (page refresh) is not treated as "host away".
+  host-reconnect-debounce: 3s
+  # A presence row not refreshed for this long belongs to a dead pod / socket.
+  presence-stale-after: 30s
+  presence-refresh-ms: 10000
+  lifecycle-interval-ms: 5000
+  ws-allowed-origins: http://localhost:*,http://127.0.0.1:*
+  # Unique per pod *run*: every pod must receive every event to fan out to its own sockets.
+  broadcast-group: wp-broadcast-${app.pod-id}-${random.uuid}
+  chat-group: wp-chat-${app.pod-id}-${random.uuid}
+
+spring:
+  application:
+    name: watchparty-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/watchparty}
+    username: ${DB_USER:watchparty}
+    password: ${DB_PASSWORD:watchparty}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        # Fail fast when Kafka is down so control events fall back to same-pod delivery.
+        max.block.ms: 2000
+        request.timeout.ms: 3000
+        delivery.timeout.ms: 5000
+        linger.ms: 0
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      auto-offset-reset: earliest
+    listener:
+      missing-topics-fatal: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+logging:
+  level:
+    com.watchparty: INFO
+    org.apache.kafka: WARN

@@ -1,0 +1,52 @@
+# HLD "API Gateway": the browser's single entry point for REST.
+# (The WebSocket goes straight to a WatchParty Service pod, as in the HLD's User -> WatchParty Service arrow.)
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    discovery:
+      client:
+        simple:
+          instances:
+            # Two pods locally; REST calls are stateless so any pod can serve them.
+            watchparty-service:
+              - uri: ${WATCHPARTY_POD_A:http://localhost:8081}
+              - uri: ${WATCHPARTY_POD_B:http://localhost:8083}
+            streaming-platform:
+              - uri: ${STREAMING_PLATFORM_URL:http://localhost:8082}
+    loadbalancer:
+      # Skip pods whose /actuator/health is down (e.g. pod B not started or killed during the demo).
+      configurations: health-check
+      health-check:
+        interval: 3s
+        initial-delay: 0s
+    gateway:
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOriginPatterns:
+              - "http://localhost:*"
+              - "http://127.0.0.1:*"
+            allowedMethods: [GET, POST, PUT, DELETE, OPTIONS]
+            allowedHeaders: ["*"]
+            maxAge: 3600
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_UNIQUE
+      routes:
+        - id: watchparty-service
+          uri: lb://watchparty-service
+          predicates:
+            - Path=/api/auth/**,/api/devices/**,/api/watchParties/**,/api/links/**,/api/metrics/**
+        - id: streaming-platform
+          uri: lb://streaming-platform
+          predicates:
+            - Path=/api/stream/**
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,gateway
