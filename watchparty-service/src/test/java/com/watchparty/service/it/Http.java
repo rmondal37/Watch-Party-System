@@ -31,6 +31,10 @@ final class Http {
         return send(HttpRequest.newBuilder(uri(port, path)).POST(json(body)), token);
     }
 
+    static Response put(int port, String path, String token, Object body) {
+        return send(HttpRequest.newBuilder(uri(port, path)).PUT(json(body)), token);
+    }
+
     private static URI uri(int port, String path) {
         return URI.create("http://localhost:" + port + path);
     }

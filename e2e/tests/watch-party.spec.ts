@@ -47,7 +47,8 @@ test('host on pod A, viewer on pod B: sync, chat, access control, host disconnec
   await expect(bob.getByTestId('start')).toHaveCount(0); // only the host can start
 
   await join(alice, path);
-  await expect(alice.getByTestId('participants')).toContainText('Bob');
+  // count, not name: logging in with a name renames the seeded user
+  await expect(alice.getByTestId('participants')).toContainText('Watching now · 2');
   await alice.getByTestId('start').click();
 
   // Viewer UI has no playback controls; host UI does.

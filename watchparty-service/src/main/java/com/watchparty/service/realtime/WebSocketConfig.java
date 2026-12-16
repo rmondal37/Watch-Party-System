@@ -12,6 +12,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
+import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
 import org.springframework.web.socket.messaging.StompSubProtocolErrorHandler;
 
 /**
@@ -28,10 +29,17 @@ import org.springframework.web.socket.messaging.StompSubProtocolErrorHandler;
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private final StompAuthInterceptor authInterceptor;
     private final AppProperties props;
+    private final SessionRegistry sessions;
 
-    public WebSocketConfig(StompAuthInterceptor authInterceptor, AppProperties props) {
+    public WebSocketConfig(StompAuthInterceptor authInterceptor, AppProperties props, SessionRegistry sessions) {
         this.authInterceptor = authInterceptor;
         this.props = props;
+        this.sessions = sessions;
+    }
+
+    @Override
+    public void configureWebSocketTransport(WebSocketTransportRegistration registration) {
+        registration.addDecoratorFactory(sessions);
     }
 
     @Override

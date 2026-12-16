@@ -5,6 +5,7 @@ import com.watchparty.common.ChatEventType;
 import com.watchparty.common.Participant;
 import com.watchparty.service.config.AppProperties;
 import com.watchparty.service.domain.PartyPresence;
+import com.watchparty.service.realtime.SessionRegistry;
 import com.watchparty.service.repo.PresenceRepository;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -15,6 +16,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -27,12 +29,15 @@ public class PresenceService {
     private final ApplicationEventPublisher events;
     private final AppProperties props;
     private final Clock clock;
+    private final SessionRegistry sessions;
 
-    public PresenceService(PresenceRepository repo, ApplicationEventPublisher events, AppProperties props, Clock clock) {
+    public PresenceService(PresenceRepository repo, ApplicationEventPublisher events, AppProperties props, Clock clock,
+                           SessionRegistry sessions) {
         this.repo = repo;
         this.events = events;
         this.props = props;
         this.clock = clock;
+        this.sessions = sessions;
     }
 
     @Transactional
@@ -75,10 +80,28 @@ public class PresenceService {
         return stale;
     }
 
+    /**
+     * Keeps this pod's rows alive, but only for sessions whose socket is still open. A row whose disconnect
+     * cleanup was missed or failed is no longer refreshed, goes stale and is removed by the scheduler (which
+     * also handles a host that vanished that way).
+     */
     @Scheduled(fixedDelayString = "${app.presence-refresh-ms}")
     @Transactional
     public void refreshOwnSessions() {
-        repo.touchPod(props.podId(), clock.instant());
+        Set<String> open = sessions.openSessionIds();
+        if (!open.isEmpty()) {
+            repo.touchSessions(props.podId(), open, clock.instant());
+        }
+    }
+
+    /** Removes the presence of users who may no longer be in the party (e.g. taken off the invite list). */
+    @Transactional
+    public int removeUsers(UUID partyId, Set<UUID> userIds) {
+        List<PartyPresence> rows = repo.findByWatchPartyId(partyId).stream()
+                .filter(r -> userIds.contains(r.getUserId()))
+                .toList();
+        repo.deleteAll(rows);
+        return rows.size();
     }
 
     /** Rows left behind by a previous run of this pod (e.g. after a crash) are certainly dead. */

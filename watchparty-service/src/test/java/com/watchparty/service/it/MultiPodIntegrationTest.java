@@ -176,6 +176,54 @@ class MultiPodIntegrationTest {
     }
 
     @Test
+    void removingAnInvitee_disconnectsTheirLiveSessionsOnEveryPod() throws Exception {
+        Party party = createParty("vod-1");
+        try (StompTestClient host = StompTestClient.connect(portA, alice, "alice-device-1");
+             StompTestClient bobPhone = StompTestClient.connect(portB, bob, "bob-device-1");
+             StompTestClient bobLaptop = StompTestClient.connect(portA, bob, "bob-device-2")) {
+            host.join(party.id);
+            bobPhone.join(party.id);
+            bobLaptop.join(party.id);
+
+            Http.Response res = Http.put(portA, "/api/watchParties/" + party.id + "/allowList", alice,
+                    Map.of("allowList", List.of()));
+            assertThat(res.status()).isEqualTo(200);
+
+            await().atMost(Duration.ofSeconds(10)).until(() -> !bobPhone.isConnected() && !bobLaptop.isConnected());
+            assertThat(host.isConnected()).isTrue();
+            assertThat(host.await("/topic/party." + party.id, m -> "PRESENCE".equals(m.get("type"))
+                    && ((List<?>) m.get("participants")).size() == 1)).isNotNull();
+            assertThat(Http.get(portB, "/api/links/" + party.code, bob).status()).isEqualTo(403);
+
+            // Reconnecting does not help: the SUBSCRIBE is refused.
+            try (StompTestClient again = StompTestClient.connect(portB, bob, "bob-device-1")) {
+                again.subscribe("/topic/party." + party.id);
+                assertThat(again.errorFrames.poll(5, java.util.concurrent.TimeUnit.SECONDS)).startsWith("NOT_INVITED");
+            }
+        }
+    }
+
+    @Test
+    void presenceRowWithoutAnOpenSocket_goesStaleEvenThoughItsPodIsAlive() throws Exception {
+        // e.g. the disconnect cleanup failed: the pod must not keep such a row alive forever
+        Party party = createParty("vod-1");
+        var jdbc = podA.getBean(org.springframework.jdbc.core.JdbcTemplate.class);
+        try (StompTestClient viewer = StompTestClient.connect(portA, bob, "bob-device-1")) {
+            String realSession = (String) viewer.join(party.id).get("mySessionId");
+            UUID bobId = jdbc.queryForObject("select id from users where phone_number = '9000000002'", UUID.class);
+            jdbc.update("""
+                    insert into party_presence (session_id, pod_id, watch_party_id, user_id, device_id, is_host, connected_at, last_seen)
+                    values ('ghost-session', 'pod-a', ?, ?, 'ghost-device', false, now(), now())""",
+                    UUID.fromString(party.id), bobId);
+
+            await().atMost(Duration.ofSeconds(20)).until(() -> jdbc.queryForObject(
+                    "select count(*) from party_presence where session_id = 'ghost-session'", Integer.class) == 0);
+            assertThat(jdbc.queryForObject("select count(*) from party_presence where session_id = ?",
+                    Integer.class, realSession)).isEqualTo(1);
+        }
+    }
+
+    @Test
     void uninvitedUserCannotSubscribe() throws Exception {
         Party party = createParty("vod-1");
         try (StompTestClient intruder = StompTestClient.connect(portB, carol, "carol-device-1")) {
@@ -371,6 +419,7 @@ class MultiPodIntegrationTest {
                 "--app.host-reconnect-debounce=500ms",
                 "--app.lifecycle-interval-ms=1000",
                 "--app.presence-refresh-ms=1000",
+                "--app.presence-stale-after=4s",
                 "--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
                 "--spring.datasource.username=" + POSTGRES.getUsername(),
                 "--spring.datasource.password=" + POSTGRES.getPassword(),

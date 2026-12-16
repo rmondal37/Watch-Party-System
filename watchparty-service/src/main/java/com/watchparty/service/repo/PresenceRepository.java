@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -19,8 +20,11 @@ public interface PresenceRepository extends JpaRepository<PartyPresence, String>
     List<PartyPresence> findByLastSeenBefore(Instant before);
 
     @Modifying
-    @Query("update PartyPresence p set p.lastSeen = :now where p.podId = :podId")
-    int touchPod(@Param("podId") String podId, @Param("now") Instant now);
+    @Query("update PartyPresence p set p.lastSeen = :now where p.podId = :podId and p.sessionId in :sessionIds")
+    int touchSessions(@Param("podId") String podId, @Param("sessionIds") Collection<String> sessionIds,
+                      @Param("now") Instant now);
+
+    List<PartyPresence> findByWatchPartyId(UUID watchPartyId);
 
     List<PartyPresence> findByPodId(String podId);
 

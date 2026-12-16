@@ -245,7 +245,7 @@ every 3s and every PLAY/PAUSE/SEEK/HOST_AWAY/ENDED event, keyed by party id.
 
 | Command | What it covers |
 |---|---|
-| `./mvnw test` | **28 backend tests.** [MultiPodIntegrationTest](watchparty-service/src/test/java/com/watchparty/service/it/MultiPodIntegrationTest.java) (15) starts **two real WatchParty pods** on one Postgres and one Kafka (Testcontainers; needs Docker) and drives them with STOMP clients. Plus unit tests for position math, phone normalisation, rate limiting, tokens and the heartbeat endpoint |
+| `./mvnw test` | **30 backend tests.** [MultiPodIntegrationTest](watchparty-service/src/test/java/com/watchparty/service/it/MultiPodIntegrationTest.java) (17) starts **two real WatchParty pods** on one Postgres and one Kafka (Testcontainers; needs Docker) and drives them with STOMP clients. Plus unit tests for position math, phone normalisation, rate limiting, tokens and the heartbeat endpoint |
 | `cd frontend && npm test` | 18 unit tests for the client sync logic: late-join position, live edge, drift correction, clock offset, event ordering and versioning |
 | `cd e2e && npm install && npx playwright test` | 5 browser tests in real Chrome, with Alice, Bob (pod B) and Carol in separate contexts. Needs the stack running: `HOST_GRACE=10s ./scripts/start-all.sh` |
 

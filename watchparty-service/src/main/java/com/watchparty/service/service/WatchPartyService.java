@@ -144,7 +144,21 @@ public class WatchPartyService {
         if (!errors.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Please fix the invite list", errors);
         }
+        Set<String> removed = new LinkedHashSet<>(party.getAllowList());
+        removed.removeAll(normalized);
         party.setAllowList(normalized);
+        if (!removed.isEmpty()) {
+            // Revoke live sessions too: without presence a session can no longer chat or react, and the PRESENCE
+            // event makes every pod re-check its subscribers and close the sockets of removed users.
+            Set<UUID> removedUsers = new LinkedHashSet<>();
+            removed.forEach(phone -> users.findByPhoneNumber(phone).ifPresent(u -> {
+                if (!party.isCreator(u.getId())) {
+                    removedUsers.add(u.getId());
+                }
+            }));
+            presence.removeUsers(partyId, removedUsers);
+            presence.publishPresence(partyId);
+        }
         return summary(party, user);
     }
 

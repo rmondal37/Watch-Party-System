@@ -38,11 +38,14 @@ public class StompAuthInterceptor implements ChannelInterceptor {
     private final AuthTokens tokens;
     private final WatchPartyRepository parties;
     private final AccessService access;
+    private final SessionRegistry sessions;
 
-    public StompAuthInterceptor(AuthTokens tokens, WatchPartyRepository parties, AccessService access) {
+    public StompAuthInterceptor(AuthTokens tokens, WatchPartyRepository parties, AccessService access,
+                                SessionRegistry sessions) {
         this.tokens = tokens;
         this.parties = parties;
         this.access = access;
+        this.sessions = sessions;
     }
 
     @Override
@@ -88,5 +91,6 @@ public class StompAuthInterceptor implements ChannelInterceptor {
         if (party.getStatus() == PartyStatus.ENDED) {
             throw new MessagingException("PARTY_ENDED");
         }
+        sessions.subscribed(accessor.getSessionId(), party.getId(), principal.user());
     }
 }
