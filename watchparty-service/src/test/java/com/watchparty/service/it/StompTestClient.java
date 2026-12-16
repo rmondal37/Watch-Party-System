@@ -46,7 +46,17 @@ final class StompTestClient implements AutoCloseable {
         subscribe("/user/queue/errors");
     }
 
+    /** Registers the device to the token's user (as the browser does after login), then connects. */
     static StompTestClient connect(int port, String token, String deviceId) throws Exception {
+        int status = Http.post(port, "/api/devices", token, java.util.Map.of("deviceId", deviceId)).status();
+        if (status != 204) {
+            throw new IllegalStateException("Device registration failed: " + status);
+        }
+        return new StompTestClient(port, token, deviceId);
+    }
+
+    /** Connects without registering the device first. */
+    static StompTestClient connectUnregistered(int port, String token, String deviceId) throws Exception {
         return new StompTestClient(port, token, deviceId);
     }
 
@@ -116,8 +126,12 @@ final class StompTestClient implements AutoCloseable {
 
     @Override
     public void close() {
-        if (session.isConnected()) {
-            session.disconnect();
+        try {
+            if (session.isConnected()) {
+                session.disconnect();
+            }
+        } catch (RuntimeException e) {
+            // the server may already have closed the socket (e.g. after an ERROR frame)
         }
     }
 }

@@ -1,8 +1,18 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+
+/**
+ * Contexts made with browser.newContext() are not closed by Playwright between tests: their videos would keep
+ * streaming and slow down later tests (the 10s clip then stalls before it ends). Close them after each test.
+ */
+const openContexts: BrowserContext[] = [];
+test.afterEach(async () => {
+  await Promise.all(openContexts.splice(0).map((c) => c.close()));
+});
 
 /** Each user gets an isolated browser context = a separate device. `pod` picks the WebSocket pod. */
 async function loginAs(browser: Browser, user: 'alice' | 'bob' | 'carol', pod?: number): Promise<Page> {
   const context = await browser.newContext();
+  openContexts.push(context);
   const page = await context.newPage();
   await page.goto(`/login${pod ? `?pod=${pod}` : ''}`);
   await page.getByTestId(`login-${user}`).click();
@@ -13,6 +23,10 @@ async function loginAs(browser: Browser, user: 'alice' | 'bob' | 'carol', pod?: 
 async function createParty(alice: Page, videoLabel: RegExp): Promise<string> {
   await alice.getByTestId('video').selectOption({ label: (await alice.getByTestId('video').locator('option')
     .filter({ hasText: videoLabel }).first().textContent())! });
+  // At least one invitee besides the host is required: the button starts disabled.
+  await expect(alice.getByTestId('create')).toBeDisabled();
+  await alice.getByTestId('invitee').fill('9000000001'); // the host's own number does not count
+  await expect(alice.getByTestId('create')).toBeDisabled();
   await alice.getByTestId('invitee').fill('9000000002');
   await alice.getByTestId('invitee').press('Enter');
   await alice.getByTestId('create').click();

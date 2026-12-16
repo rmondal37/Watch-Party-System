@@ -74,7 +74,7 @@ public class LifecycleScheduler {
             }
             String key = sid == null ? "" : sid;
             if (key.equals(hostMissingLastTick.get(p.getId()))) {
-                safely(() -> state.hostSessionGone(p.getId(), sid));
+                safely(() -> state.hostSessionGone(p.getId(), sid, null)); // when it vanished is unknown
             } else {
                 seenNow.put(p.getId(), key);
             }
@@ -94,7 +94,7 @@ public class LifecycleScheduler {
         for (PartyPresence row : dead) {
             affected.add(row.getWatchPartyId());
             if (row.isHost()) {
-                safely(() -> state.hostSessionGone(row.getWatchPartyId(), row.getSessionId()));
+                safely(() -> state.hostSessionGone(row.getWatchPartyId(), row.getSessionId(), row.getLastSeen()));
             }
         }
         affected.forEach(id -> safely(() -> presence.publishPresence(id)));

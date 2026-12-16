@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 
 import java.time.Clock;
+import java.time.Instant;
 
 /**
  * A socket closed (tab closed, network lost, STOMP heartbeat missed). Removes its presence; if it was the
@@ -39,13 +40,14 @@ public class SessionEventsListener {
     @EventListener
     public void onDisconnect(SessionDisconnectEvent event) {
         String sessionId = event.getSessionId();
+        Instant closedAt = clock.instant();
         presence.leave(sessionId).ifPresent(row -> {
             presence.publishPresence(row.getWatchPartyId());
             if (row.isHost()) {
                 log.info("Host session {} closed; checking again in {}", sessionId, props.hostReconnectDebounce());
                 scheduler.schedule(() -> {
                     try {
-                        state.hostSessionGone(row.getWatchPartyId(), sessionId);
+                        state.hostSessionGone(row.getWatchPartyId(), sessionId, closedAt);
                     } catch (RuntimeException e) {
                         log.warn("Host disconnect handling failed: {}", e.getMessage());
                     }
